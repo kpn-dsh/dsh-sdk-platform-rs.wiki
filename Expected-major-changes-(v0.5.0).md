@@ -1,4 +1,3 @@
-# Index
 - [Why restructuring?](#why-restructuring)
     - [Maintainability](#maintainability)
     - [Breaking changes due to re-exports](#breaking-changes-due-to-re-exports)
@@ -12,19 +11,19 @@
     - [v0.5.0 (expected release date: 2025-01-01)](#v050-expected-release-date-2025-01-01)
     - [v0.6.0 (expected release date: 2025-02-01)](#v060-expected-release-date-2025-02-01)
 
-## Why restructuring?
+# Why restructuring?
 The SDK was initially built around the Kafka protocol and easily connect to DSH. Meanwhile, we also want to support other protocols (e.g. MQTT and Http) and add extra utilities to the SDK to make it more easier for developer to work with DSH. The following 2 reasons are why the current structure does not fit anymore!
 
-### Maintainability
+## Maintainability
 To support the other protocols and new features, the current structure of the API of the SDK is not ideal to extend, as the API currently is focussed around Kafka. To add the other features we noticed it will be fairly hard to maintain the codebase.
 
-### Breaking changes due to re-exports
+## Breaking changes due to re-exports
 Also, some external libraries are re-exported, we would like to minimize these dependencies to avoid breaking changes. For example RDKafka is fully re-exported and recently RDKakfka released a major version, which will be technically a breaking change for the SDK. The idea is to move away from the `re-exports` and the DSH_SDK will implement a Trait to extend RDKakfka client configuration to create. See [Impact](#impact)
 
-## Expected Changes and Impact
+# Expected Changes and Impact
 These expected changes will have impact on your code as well. Below is a high-level overview of the current and expected API structure.
 
-### Current
+## Current
 
 ```rust
 crate dsh_sdk
@@ -43,7 +42,7 @@ crate dsh_sdk
 └── mod utils: pub
 ```
 
-### Expected
+## Expected
 
 ```rust
 crate dsh_sdk
@@ -62,17 +61,17 @@ crate dsh_sdk
 │   └── mod dsh_envelope
 ├── mod management_api: pub
 |   └── mod token_fetcher: pub (renamed from rest_api_token_fetcher)
-├── mod schema_store_api
+├── mod schema_store_api: pub (new, to be build)
 └── mod utils: pub 
     ├── mod dlq: pub
     ├── mod graceful_shutdown: pub
     └── mod metrics: pub
 ```
 
-### Impact
+## Impact
 The biggest impact will be on how currently RDKafka is used. In the new situation you will have to import RDKafka and/or Prometheus crate your self. The SDK will provide a trait to extend the RDKafka client configuration. 
 
-#### Current SDK usage
+### Current SDK usage
 In v0.4.X the SDK would have been used something like this:
 ```rust
 use dsh_sdk::Properties;
@@ -85,7 +84,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>>{
 }
 ```
 
-#### Expected SDK usage
+### Expected SDK usage
 In v0.5.X / v0.6.X the SDK should be used something like this:
 ```rust
 use dsh_sdk::DshKafkaConfig; // Import the trait that extends the RDKafka ClientConfig
@@ -100,17 +99,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>>{
 }
 ```
 
-## Migration process
+# Migration process
 The migration process will be done in multiple steps. V0.5.0 will be firt made available as a Release Candidate to test the new API in some of the UniBox products. Here we want to check if the new API is easy to use and to gather some feedback.
 
-### v0.5.0 (expected release date: 2025-01-01)
+## v0.5.0 (expected release date: 2025-01-01)
 v0.5.0 will be the first release with the new structure parallel to the old structure. 
 - Old API will be aliases to the new API, so YOUR current code is still valid.
 - Old API will have deprecated warnings with explaination how to migrate to the new API
 - Re-exports of RDkafka are still available, but will have a deprecation warning
 - Additional features will be added (e.g. MQTT and HTTP protocol adapters)
 
-### v0.6.0 (expected release date: 2025-02-01)
+## v0.6.0 (expected release date: 2025-02-01)
 v0.6.0 will be the first release with the old API removed.
 - Old API will be removed
 - Re-exports will be removed
