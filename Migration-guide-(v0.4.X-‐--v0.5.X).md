@@ -1,227 +1,287 @@
-As per V0.5.0 the SDK has some major changes, including some feature flag changes.
+# DSH SDK v0.5.0 Migration Guide
 
-# TL;DR
-In version 0.5.0 the API is changed to make it more clear and future proof. However, allmost all the original API's are still available, but are marked as deprecated with a description on where to find the function in the new API.
+As of **v0.5.0**, the SDK has introduced several changes, including feature flag modifications, renamed modules, and deprecated APIs. This guide covers everything you need to update your code with minimal friction.
 
-Most common usage of the SDK is to create a DSH compatible RDKafka consumer.
-In v0.5.X the re-export of RDKafka is removed and the way to get a configured client is changed.
+---
 
-`cargo.toml`
-```toml
-[dependencies]
-dsh_sdk = { version = "0.5" }
-rdkafka = { version =  "0.37", features = ["cmake-build", "ssl-vendored"] }
-```
-Your code (you mignt need to run "cargo update" to fix RDKafka conflict, as rdkafka 0.36.X can be cached)
-```Rust
-use dsh_sdk::DshKafkaConfig;
-use rdkafka::consumer::{StreamConsumer, Consumer};
-use rdkafka::producer::{FutureProducer, Producer};
-use rdkafka::ClientConfig;
+## Table of Contents
 
-#[tokio::main]
-async fn main() {
-    // Per v0.5.X
-    let consumer: StreamConsumer = ClientConfig::new().set_dsh_consumer_config().create().unwrap();
-    let producer: FutureProducer = ClientConfig::new().set_dsh_producer_config().create().unwrap();
+1. [Overview](#overview)  
+2. [Breaking Changes Summary](#tldr)  
+   1. [Most Common Usage (Kafka Consumer/Producer)](#most-common-usage-kafka-consumerproducer)  
+3. [Changed Feature Flags](#changed-feature-flags)  
+4. [Breaking API Changes](#breaking-api-changes)  
+   1. [Properties / Dsh](#properties--dsh)  
+   2. [DshError](#dsherror)  
+   3. [Kafka Protocol](#kafka-protocol)  
+   4. [Graceful Shutdown](#graceful-shutdown)  
+   5. [Metrics](#metrics)  
+   6. [MQTT Protocol (Protocol Token Fetcher)](#mqtt-protocol-protocol-token-fetcher)  
+   7. [REST API (Management API)](#rest-api-management-api)  
+   8. [DLQ (Dead Letter Queue)](#dlq-dead-letter-queue)
 
-    // Deprecated since v0.5.0 (old way of getting a rdkafka client)
-    let dsh_properties = dsh_sdk::Properties::get();
-    let consumer: StreamConsumer = dsh_properties.consumer_rdkafka_config().create().unwrap();
-    let producer: FutureProducer = dsh_properties.producer_rdkafka_config().create().unwrap();
-}
-```
+---
 
-# Changed feature flags
+## Overview
 
-The features flags are changed to make things more cleart and future proof.
+In version **v0.5.0**, the DSH SDK was updated to:
+- Simplify feature flags.
+- Focus on a more modular design.
+- Rename certain modules and types for clarity.
+- Move or remove old, re-exported dependencies (e.g., `rdkafka`).
+- Deprecate older items with clear instructions on new usage.
 
-| Feature| Defaultv0.5.0 | Default v0.4.0 | Feature removed | Remark |
-|---|---|---|---|---|
-| `bootstrap`| ✅ | ✅| | |
-| `kafka`| ✅ | | | New feature flag, contains DshKafkaConfig trait|
-| `rdkafka-config `| ✅ | | | New feature flag, DshKafkaConfig implementation for RDkafka |
-| `schema-store` | || | New feature flag, Client to interact with schema store |
-| `management-api-token-fetcher` | | | | Replacement for `rest-token-fetcher`, renamed as this is name makes more sense |
-| `protocol-token-fetcher` | | | | Replacement for `mqtt-token-fetcher`, renamed as this token fetcher is also used for HTTP protocol |
-| `dlq`| | | | |
-| `graceful-shutdown`| | ✅ | | |
-| `metrics`| | ✅| | Re-exports of `prometheus` & `lazy_static` removed, only expose metrics http server is available |
-| `rdkafka-ssl`| | ✅| removed | Public re-export removed, rdkafka needs to be imported by yourself! |
-| `rdkafka-ssl-vendored` | | | removed | Public re-export removed, rdkafka needs to be imported by yourself! |
-| `rest-token-fetcher` | | | renamed | Renamed to `management-api-token-fetcher` |
-| `mqtt-token-fetcher` | | | renamed | Renamed to`protocol-token-fetcher` |
+Although most of the original APIs still exist, they are marked *deprecated* and will be removed by **v0.6.0**. Each deprecated API includes guidance on its replacement.
 
-# Breaking API Changes
-Below are all the breaking changes discussed and how to mitigate them.
+---
 
-## Properties / Dsh
+## TL;DR
 
-### `Properties` struct renamed to `Dsh`
-The `Properties` struct is renamed to  `Dsh` as the struct is more then just the Properties. Some of the methods are deprecated and moved to other parts in the API.
+Below is a short snippet showing how to migrate the most common usage scenario—creating a DSH-compatible RDKafka consumer:
 
-### New methods
-- `self.kafka_config()` returns a `KafkaConfig` struct with all the Kafka configuration options (part of `kafka` feature flag)
+### Most Common Usage (Kafka Consumer/Producer)
 
-### Deprecated methods
-- `self.consumer_rdkafka_config` is deprecated, see [Rdkafka implementation](#dshkafkaconfig-rdkafka-implementation) on how to get a configured Kafka client
-- `self.producer_rdkafka_config` is deprecated, see [Rdkafka implementation](#dshkafkaconfig-rdkafka-implementation) on how to get a configured Kafka client
-- `self.kafka_brokers()` moved to `self.kafka_config().kafka_brokers()` and is part of `kafka` feature flag 
-- `self.kafka_group_id()` moved and renamed to `self.kafka_config().group_id()` and is part of `kafka` feature flag
-- `self.kafka_auto_commit()` moved and renamed to `self.kafka_config().auto_commit()` and is part of `kafka` feature flag
-- `self.kafka_auto_offset_reset()` moved and renamed to `self.kafka_config().auto_offset_reset()` and is part of `kafka` feature flag
+1. **Add `dsh_sdk` and `rdkafka` to `Cargo.toml`:**
 
-### Removed default implementation
-The `Properties` struct had a default implementation. This is removed in the `Dsh` struc as this resulted to incorrect usage of the SDK. It used to return a `Properties` struct with default values pointing to localhost, this was never intended to be Public API.
+   ```toml
+   [dependencies]
+   dsh_sdk = { version = "0.5" }
+   rdkafka = { version = "0.37", features = ["cmake-build", "ssl-vendored"] }
+   ```
 
-### Reqwest_client_config no longer returns in a Result
-The `reqwest_client_config` and `reqwest_blocking_client_config` methods do not return a Result anymore.
+2. **Create your consumer/producer** (new way in v0.5.x):
 
-## DshError
+   ```rust
+   use dsh_sdk::DshKafkaConfig; // trait
+   use rdkafka::consumer::{StreamConsumer, Consumer};
+   use rdkafka::producer::{FutureProducer, Producer};
+   use rdkafka::ClientConfig;
 
-### `DshError` enum split up
-All the errors are now split up per module and thus also per feature flag. This is for maintainabity as the the enums don't require feature flags inside anymore and to avoid unnessecary breaking changes in the future.
+   #[tokio::main]
+   async fn main() {
+       // v0.5.x approach
+       let consumer: StreamConsumer = ClientConfig::new()
+           .set_dsh_consumer_config()
+           .create()
+           .unwrap();
+       let producer: FutureProducer = ClientConfig::new()
+           .set_dsh_producer_config()
+           .create()
+           .unwrap();
 
-### `DshError`
-The `DshError` enum is now a wrapper around the different error types of the [`certificates`], `datastream` and `utils` error types. You can use source() to get the original error, or crates like [anyhow](https://crates.io/crates/anyhow) to properly report the whole error. This error type is only returned by the `Dsh` struct.
+       // Old (deprecated) approach prior to v0.5.0
+       // let dsh_properties = dsh_sdk::Properties::get();
+       // let consumer: StreamConsumer = dsh_properties.consumer_rdkafka_config().create().unwrap();
+       // let producer: FutureProducer = dsh_properties.producer_rdkafka_config().create().unwrap();
+   }
+   ```
 
-### `CertificatesError`
-The `dsh_sdk::certificates::CertificatesError` enum will be returned by the `Cert` struct and contains all the errors related to the certificate management.
-
-### `DatastreamError`
-The `dsh_sdk::datastream::DatastreamError` enum will be returned by the `Datastream` struct and contains all the errors related to the datastream management.
-
-### `UtilsError`
-The `dsh_sdk::utils::UtilsError` enum will be returned by the `Utils` struct and contains all the errors related to the utility functions.
-
-## Kafka protocol
-
-### `DshKafkaConfig` trait added
-The `DshKafkaConfig` trait is added to have an abstract way of getting a configured Kafka client. The trait falls under the `kafka` feature flag. 
-
-### `DshKafkaConfig` Rdkafka implementation
-The RDkafka implementation of the `DshKafkaConfig` trait falls under the `rdkafka-config` feature flag (default feature). This is the recommended way to get a configured Kafka client.
-<details>
-<summary>How to use</summary>
-
-See [here](#rdkafka-re-export-removed) how to import RDkafka with the same features as the SDK was imported.
-
-Code:
-```Rust
-use dsh_sdk::DshKafkaConfig;
-use rdkafka::consumer::{StreamConsumer, Consumer};
-use rdkafka::producer::{FutureProducer, Producer};
-use rdkafka::ClientConfig;
-
-#[tokio::main]
-async fn main() {
-    // Per v0.5.X
-    let consumer: StreamConsumer = ClientConfig::new().set_dsh_consumer_config().create().unwrap();
-    let producer: FutureProducer = ClientConfig::new().set_dsh_producer_config().create().unwrap();
-
-    // Deprecated since v0.5.0 (old way of getting a rdkafka client)
-    let dsh_properties = dsh_sdk::Properties::get();
-    let consumer: StreamConsumer = dsh_properties.consumer_rdkafka_config().create().unwrap();
-    let producer: FutureProducer = dsh_properties.producer_rdkafka_config().create().unwrap();
-}
-```
-</details>
-
-
-### Removed `rdkafka` re-export
-The re-export of RDkafka is removed as well as the `rdkadka-ssl` and `rdkafka-ssl-vendored` feature flags. The reason for this is that the re-export of RDkafka caused breaking changes and limited the user in avaiable options. As deprecation warnings are not shown for re-exported functions, the re-export is removed already in v0.5.X. 
+**Tips**  
+- Re-exports for `rdkafka` have been removed. You must import `rdkafka` directly.
 
 <details>
 <summary>Add Rdkafka to cargo.toml</summary>
 
-### rdkadka-ssl
-If you were using the `rdkafka-ssl` feature flag, this will be the equivelant in v0.5.0
+If you were using the `rdkafka-ssl` feature flag:
 ```toml
 dsh_sdk = { version = "0.5", features = ["rdkafka-config"] , default-features = false }
 rdkafka = { version =  "0.37", features = ["cmake-build", "ssl"] }
 ```
 
-### rdkafka-ssl-vendored
-If you were using the `rdkafka-ssl-vendored` feature flag, this will be the equivelant in v0.5.0
+If you were using the `rdkafka-ssl-vendored` feature flag:
 ```toml
 dsh_sdk = { version = "0.5", features = ["rdkafka-config"] , default-features = false }
 rdkafka = { version =  "0.37", features = ["cmake-build", "ssl-vendored"] }
 ```
 </details>
 
-## Graceful shutdown
+---
 
-### Moved to `dsh_sdk::utils::graceful_shutdown`
-The `GracefulShutdown` struct is moved to the `dsh_sdk::utils::graceful_shutdown` module as this is not a core part of the SDK nor DSH. This is to make the SDK more clear and future proof.
+## Changed Feature Flags
 
-## Metrics
-The metrics feature is much more simplified and versatile, as it does not depend on external crates anymore, but you can provide your own metrics implementation. The SDK only provides a way to expose the metrics via an HTTP server.
+The SDK’s feature flags have been restructured for clarity and future-proofing. Here’s the old vs. new layout:
 
-### Moved to `dsh_sdk::utils::metrics`
-The `Metrics` is moved to the `dsh_sdk::utils::metrics` module as it is not a core part of the SDK nor DSH. This is to make the SDK more clear and future proof.
+| **Feature**                | **Default v0.5.0** | **Default v0.4.0** | **Feature Removed?** | **Remarks**                                                                                                                     |
+|----------------------------|--------------------|--------------------|----------------------|---------------------------------------------------------------------------------------------------------------------------------|
+| `bootstrap`               | ✅                  | ✅                  |                      | Core setup for DSH SDK (no change).                                                                                            |
+| `kafka`                   | ✅                  | -                  | New                  | Exposes the `DshKafkaConfig` trait.                                                                                            |
+| `rdkafka-config`          | ✅                  | -                  | New                  | Adds the RDKafka implementation of `DshKafkaConfig`.                                                                            |
+| `schema-store`            | -                  | -                  | New                  | Client to interact with a schema store.                                                                                        |
+| `management-api-token-fetcher` | -            | -                  | -                    | Renamed replacement for `rest-token-fetcher`; more accurate naming.                                                             |
+| `protocol-token-fetcher`  | -                  | -                  | -                    | Renamed replacement for `mqtt-token-fetcher`; more accurate naming.                                                             |
+| `dlq`                     | -                  | -                  | -                    | Allows use of the Dead Letter Queue module.                                                                                    |
+| `graceful-shutdown`       | -                  | ✅                  | -                    | Moves the graceful shutdown logic to `dsh_sdk::utils::graceful_shutdown`.                                                      |
+| `metrics`                 | -                  | ✅                  | -                    | Simplifies metric exposure; no longer re-exports third-party crates.                                                           |
+| `rdkafka-ssl`             | -                  | ✅                  | **Removed**          | Use your own custom RDKafka config + features (e.g., `"ssl"`) in your project.                                                 |
+| `rdkafka-ssl-vendored`    | -                  | -                  | **Removed**          | Same approach as above, but with `"ssl-vendored"`.                                                                             |
+| `rest-token-fetcher`      | -                  | -                  | **Renamed**          | Renamed to `management-api-token-fetcher`.                                                                                     |
+| `mqtt-token-fetcher`      | -                  | -                  | **Renamed**          | Renamed to `protocol-token-fetcher`.                                                                                           |
 
-### `start_http_server` method requires extra parameter
-The `start_http_server` method now requires a 'fn() -> String' as input. The function should be defined by the user and should gather all metrics and encode it as String. This is to make the http server compatible with most metrics implementations, without making the SDK dependant on them.
+---
 
-See the [expose metrics](https://github.com/kpn-dsh/dsh-sdk-platform-rs/blob/main/dsh_sdk/examples/expose_metrics.rs) example for reference.
+## Breaking API Changes
 
-### `prometheus` and `lazy_static` re-export removed
-As part of the `metrics`, feature [`prometheus`](https://crates.io/crates/prometheus) and [`lazy_static`](https://crates.io/crates/lazy_static) were re-exported. These re-exports are now removed. This is done to avoid breaking changes in the furure. 
+### 1. Properties / Dsh
 
-Also the [`prometheus`](https://crates.io/crates/prometheus) crate is not the official crate for Prometheus metrics. As for [`lazy_static`](https://crates.io/crates/lazy_static)s functionality, this is now part of the Rust standard library and stable for quite some time, see [`OnceLock`](https://doc.rust-lang.org/beta/std/sync/struct.OnceLock.html) for more information.
+#### `Properties` Struct Renamed to `Dsh`
+- Old: `dsh_sdk::Properties`  
+- New: `dsh_sdk::Dsh`  
 
-If  you still want to use these crates, you can add them to your `cargo.toml` file.
+**Reason**: The struct manages more than just “properties,” so `Dsh` better reflects its all-in-one nature.
+
+**What changed**:
+- Some methods from `Properties` have been moved or deprecated.  
+
+#### New Methods
+- `dsh.kafka_config()` returns a `KafkaConfig` struct with all Kafka config options (behind the `kafka` feature).
+
+#### Deprecated Methods
+- `dsh.consumer_rdkafka_config()` → use [`ClientConfig::new().set_dsh_consumer_config()`](#dshkafkaconfig-trait)  
+- `dsh.producer_rdkafka_config()` → use [`ClientConfig::new().set_dsh_producer_config()`](#dshkafkaconfig-trait)  
+- `dsh.kafka_brokers()` → moved to `dsh.kafka_config().kafka_brokers()` (feature `kafka`)  
+- `dsh.kafka_group_id()` → `dsh.kafka_config().group_id()` (feature `kafka`)  
+- `dsh.kafka_auto_commit()` → `dsh.kafka_config().enable_auto_commit()` (feature `kafka`)  
+- `dsh.kafka_auto_offset_reset()` → `dsh.kafka_config().auto_offset_reset()` (feature `kafka`)  
+
+#### Removed Default Implementation
+The `Properties::default()` constructor is gone in `Dsh` because it unintentionally produced incorrect local config. Which was not intended to be available in Public API.
+
+#### `reqwest_client_config` and `reqwest_blocking_client_config`
+No longer return a `Result` as building these configs are now infallible operations.
+
+---
+
+### 2. DshError
+
+#### `DshError` Enum Split Up
+- The main `DshError` still exists as a wrapper around errors from different modules:
+  - `CertificatesError` (from `dsh_sdk::certificates`)  
+  - `DatastreamError` (from `dsh_sdk::datastream`)  
+  - `UtilsError` (from `dsh_sdk::utils`)
+
+**Why?**  
+Modules are now more self-contained, with each providing its own error type. This allows better maintainability and avoids mixing feature-flagged code in a single error enum.
+
+---
+
+### 3. Kafka Protocol
+
+#### `DshKafkaConfig` Trait
+- New trait under the `kafka` feature for an abstract way of building Kafka clients with DSH config.
+- Its RDKafka-specific implementation is behind the `rdkafka-config` feature.
+
+**RDKafka Implementation**  
+When `rdkafka-config` is enabled, you get:
+
 <details>
-<summary>Use `prometheus` and/or `lazy_static` in your project
-</summary>
+<summary>How to use RDKafka</summary>
+
+```toml
+dsh_sdk = { version = "0.5", features = ["rdkafka-config"] , default-features = false }
+rdkafka = { version =  "0.37", features = ["cmake-build", "ssl"] }
+```
+
+```rust
+use dsh_sdk::DshKafkaConfig;
+use rdkafka::consumer::{StreamConsumer, Consumer};
+use rdkafka::producer::{FutureProducer, Producer};
+use rdkafka::ClientConfig;
+
+#[tokio::main]
+async fn main() {
+    // v0.5.x approach
+    let consumer: StreamConsumer = ClientConfig::new().set_dsh_consumer_config().create().unwrap();
+    let producer: FutureProducer = ClientConfig::new().set_dsh_producer_config().create().unwrap();
+}
+```
+</details>
+
+#### Removed `rdkafka` Re-Export
+- You must now import `rdkafka` directly.  
+- Feature flags like `rdkafka-ssl` and `rdkafka-ssl-vendored` are gone, so configure these features in your own `Cargo.toml`.
+
+---
+
+### 4. Graceful Shutdown
+
+- The `Shutdown` struct is moved to `dsh_sdk::utils::graceful_shutdown`.
+- No major functional changes besides the relocation.
+
+---
+
+### 5. Metrics
+
+- **Moved** to `dsh_sdk::utils::metrics`. 
+
+**What changed**:
+- The re-export of crates `prometheus` and `lazy_static` are removed to prevent version collisions and furure breaking changes.
+- `start_http_server(port, fn() -> String)` is now the standard method: 
+  - You supply a function that returns a `String` of your metrics (Prometheus or otherwise).  
+  - The SDK only handles the HTTP server part.
+
+See the [expose metrics](https://github.com/kpn-dsh/dsh-sdk-platform-rs/blob/main/dsh_sdk/examples/expose_metrics.rs) example for a reference implementation.
+
+<details>
+<summary>Add `prometheus` or `lazy_static` to your `Cargo.toml` if you still want to use them.</summary>
 
 ```toml
 dsh_sdk = { version = "0.5", default-features = false, features = ["metrics"] }
 prometheus = { version = "0.13", features = ["process"] }
 lazy_static = "1.5"
 ```
-
-Then you can follow the [expose metrics](https://github.com/kpn-dsh/dsh-sdk-platform-rs/blob/main/dsh_sdk/examples/expose_metrics.rs) example to expose the metrics.
 </details>
 
-## MQTT protocol (Protocol token fetcher)
+---
 
-### Featue flag `mqtt-token-fetcher` renamed to`protocol-token-fetcher`
-The `mqtt-token-fetcher` feature flag is renamed to `protocol-token-fetcher` as this token fetcher is also used for the HTTP protocol. The `mqtt-token-fetcher` feature flag is still available in v0.5.0, but is deprecated and will be removed in v0.6.0.
+### 6. MQTT Protocol (Protocol Token Fetcher)
 
-### Moved to `dsh_sdk::protocol_adapters`
-The `MqttTokenFetcher` logic is moved to the `dsh_sdk::protocol_adapters` module as this token fetcher is also used for the HTTP protocol. The `MqttTokenFetcher` struct is still available in v0.5.0, but is deprecated and will be removed in v0.6.0.
+- Feature flag `mqtt-token-fetcher` → renamed to `protocol-token-fetcher`.
+- The logic is moved to `dsh_sdk::protocol_adapters`.
+- `MqttTokenFetcher` → renamed to `ProtocolTokenFetcher`.
 
-### `MqttTokenFetcher` renamed to `ProtocolTokenFetcher`
-The `MqttTokenFetcher` struct is renamed to `ProtocolTokenFetcher` as this token fetcher is also used for the HTTP protocol. The `MqttTokenFetcher` struct is still available in v0.5.0, but is deprecated and will be removed in v0.6.0.
+Use `protocol-token-fetcher` to get or refresh tokens for multiple protocols (including MQTT and HTTP).
 
-## Rest API (Management API)
+---
 
-### Featue flag `rest-token-fetcher` renamed to `management-api-token-fetcher`
-The `rest-token-fetcher` feature flag is renamed to `management-api-token-fetcher` to avoid confusement with other rest API fucntionalities in the SDK and this feature is specifically meant for the Mangement API. The `rest-token-fetcher` feature flag is still available in v0.5.0, but is deprecated and will be removed in v0.6.0. 
+### 7. REST API (Management API)
 
-### Moved to `dsh_sdk::management_api`
-The `RestTokenFetcher` logic is moved to the `dsh_sdk::management_api` module as this token fetcher is specifically meant for the Management API. The `RestTokenFetcher` struct is still available in v0.5.0, but is deprecated and will be removed in v0.6.0.
+- Feature flag `rest-token-fetcher` → renamed to `management-api-token-fetcher`.
+- The logic is in `dsh_sdk::management_api`.
+- `RestTokenFetcher` → `ManagementApiTokenFetcher`.
+- `RestTokenFetcherBuilder` → `ManagementApiTokenFetcherBuilder`.
 
-### `RestTokenFetcher` renamed to `ManagementApiTokenFetcher`
-The `RestTokenFetcher` struct is renamed to `ManagementApiTokenFetcher` as this token fetcher is specifically meant for the Management API. The `RestTokenFetcher` struct is still available in v0.5.0, but is deprecated and will be removed in v0.6.0.
+New naming clarifies these tokens are specifically for the Management API. Just enable the `management-api-token-fetcher` feature.
 
-### `RestTokenFetcherBuilder` renamed to `ManagementApiTokenFetcherBuilder`
-The `RestTokenFetcherBuilder` struct is renamed to `ManagementApiTokenFetcherBuilder` as thistoken fetcher builder is specifically meant for the Management API. The `RestTokenFetcherBuilder` struct is still available in v0.5.0, but is deprecated and will be removed in v0.6.0.
+---
 
-## DLQ
-Breaking changes in the dead letter queue
+### 8. DLQ (Dead Letter Queue)
 
-### Moved to `dsh_sdk::utils::dlq`
-As the `Dlq` is not a core part of the SDK nor DSH, it is moved to the `dsh_sdk::utils::dlq` module. This is to make the SDK more clear and future proof.
+#### Moved to `dsh_sdk::utils::dlq`
+- `DlqChannel` is an alias to the MPSC channel used for DLQ to send `SendToDlq` messages.
+- Simplified usage: call `Dlq::start(shutdown)` to get a `DlqChannel`.
+    - No need to spin up own thread
+- No longer requires `Properties` (renamed `Dsh`); uses the `DshKafkaConfig` trait under the hood to configure the producer.
 
-### `Properties` no longer input paramerer for `Dlq`
-The `Properties` struct is not part of the input for the `Dlq` struct anymore. The `Dlq` depends on the `DshKafkaConfig` trait to get a configured Kafka client.
+**Graceful Shutdown**  
+The `Dlq` runs until the `DlqChannel` is dropped, at which point it finishes sending leftover messages. Therefore:
+- **Never** keep an owned `DlqChannel` in `main`; pass it to worker tasks. Otherwise, a deadlock can occur, preventing full shutdown.
+- The SDK ensures that if `Shutdown` is triggered, the DLQ still finishes sending.
 
-### Simplified usage of `Dlq`
-The `Dlq` struct is simplified. To initiate and start the `Dlq` logic, you only have to call the `start` method with your `Shutdown` handle. This will return a `DlqChannel`, on this channel you can send messages to the DLQ. The `Dlq` will take care of the rest. See the [DLQ implementation example](https://github.com/kpn-dsh/dsh-sdk-platform-rs/blob/main/dsh_sdk/examples/dlq_implementation.rs) for reference.
+See the [DLQ implementation example](https://github.com/kpn-dsh/dsh-sdk-platform-rs/blob/main/dsh_sdk/examples/dlq_implementation.rs) for reference.
 
-### Importance of `DlqChannel` in the Graceful shutdown procedure
-The `Dlq` will return a `DlqChannel` when `start` method is called. The `Dlq` will keep running till the moment `DlqChannel` is dropped and finished processing all messages. This also means that the `Shutdown` procedure will wait for the `Dlq` to finish processing all messages before the application is shut down. This is to make sure that **all** messages are properly processed before the application is shut down.
+---
 
-**NEVER** borrow the `DlqChannel` but provide the channel as owned to your processing logic and **NEVER** keep an owned version in main function, as this will result in a **deadlock**  and your application will never shut down. It is fine to start the `Dlq` in the main function, but make sure the `DlqChannel` is moved to your processing logic.
+## Conclusion
+
+**v0.5.0** aims to streamline the DSH SDK and make it more modular, flexible, and future-proof. While many APIs are deprecated, they remain available for backward compatibility until **v0.6.0**, except for some re-exports of `rdkafka`, `prometheus` and `lazy_static`. Please consider updating as soon as possible, especially for new projects or if you rely on unmaintained features.
+
+**Key Points**:
+1. **`Properties`** → **`Dsh`**  
+2. **Use `DshKafkaConfig`** for Kafka setup  
+3. **Import `rdkafka`** directly  
+4. **Check new feature flags** & remove old ones  
+5. **Graceful shutdown, metrics, DLQ** are in the `utils` submodules  
+6. **`rest-token-fetcher`** → **`management-api-token-fetcher`**  
+7. **`mqtt-token-fetcher`** → **`protocol-token-fetcher`**
+
+We hope these changes clarify usage and reduce confusion. If you encounter any issues, check the examples directory for reference or open an issue on GitHub!
