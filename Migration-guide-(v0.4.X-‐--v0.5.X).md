@@ -269,6 +269,14 @@ The `Dlq` runs until the `DlqChannel` is dropped, at which point it finishes sen
 
 See the [DLQ implementation example](https://github.com/kpn-dsh/dsh-sdk-platform-rs/blob/main/dsh_sdk/examples/dlq_implementation.rs) for reference.
 
+### 10. Platform enum
+
+- Renamed methods of the `Platform` enum:
+    - `Platform::rest_client_id` → `Platform::management_api_client_id`
+    - `Platform::endpoint_rest_api` → `Platform::endpoint_management_api`
+    - `Platform::endpoint_rest_api_token` → `Platform::endpoint_management_api_token`
+    - `Platform::endpoint_mqtt_token` → `Platform::endpoint_protocol_token`
+
 ---
 
 ## Conclusion
