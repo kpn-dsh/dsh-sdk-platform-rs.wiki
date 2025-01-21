@@ -2,6 +2,8 @@
 
 As of **v0.5.0**, the SDK has introduced several changes, including feature flag modifications, renamed modules, and deprecated APIs. This guide covers everything you need to update your code with minimal friction.
 
+Per **v0.6.0**  the majority of the deprecated APIs will be removed. No new breaking changes are planned for **v0.6.0**.
+
 ---
 
 ## Table of Contents
@@ -11,14 +13,14 @@ As of **v0.5.0**, the SDK has introduced several changes, including feature flag
    1. [Most Common Usage (Kafka Consumer/Producer)](#most-common-usage-kafka-consumerproducer)  
 3. [Changed Feature Flags](#changed-feature-flags)  
 4. [Breaking API Changes](#breaking-api-changes)  
-   1. [Properties / Dsh](#properties--dsh)  
-   2. [DshError](#dsherror)  
-   3. [Kafka Protocol](#kafka-protocol)  
-   4. [Graceful Shutdown](#graceful-shutdown)  
-   5. [Metrics](#metrics)  
-   6. [MQTT Protocol (Protocol Token Fetcher)](#mqtt-protocol-protocol-token-fetcher)  
-   7. [REST API (Management API)](#rest-api-management-api)  
-   8. [DLQ (Dead Letter Queue)](#dlq-dead-letter-queue)
+   1. [Properties / Dsh](#1-properties--dsh)
+   2. [DshError](#2-dsherror)
+   3. [Kafka Protocol](#3-kafka-protocol)
+   4. [Graceful Shutdown](#4-graceful-shutdown)
+   5. [Metrics](#5-metrics)
+   6. [MQTT Protocol (Protocol Token Fetcher)](#6-mqtt-protocol-protocol-token-fetcher)
+   7. [REST API (Management API)](#7-rest-api-management-api)
+   8. [DLQ (Dead Letter Queue)](#8-dlq-dead-letter-queue)
 
 ---
 
@@ -107,15 +109,15 @@ The SDK’s feature flags have been restructured for clarity and future-proofing
 | `kafka`                   | ✅                  | -                  | New                  | Exposes the `DshKafkaConfig` trait.                                                                                            |
 | `rdkafka-config`          | ✅                  | -                  | New                  | Adds the RDKafka implementation of `DshKafkaConfig`.                                                                            |
 | `schema-store`            | -                  | -                  | New                  | Client to interact with a schema store.                                                                                        |
-| `management-api-token-fetcher` | -            | -                  | -                    | Renamed replacement for `rest-token-fetcher`; more accurate naming.                                                             |
-| `protocol-token-fetcher`  | -                  | -                  | -                    | Renamed replacement for `mqtt-token-fetcher`; more accurate naming.                                                             |
+| `management-api-token-fetcher` | -             | -                  | -                    | Renamed replacement for `rest-token-fetcher`; more accurate naming.                                                             |
+| `protocol-token`          | -                  | -                  | -                    | Renamed replacement for `mqtt-token-fetcher`; more accurate naming.                                                             |
 | `dlq`                     | -                  | -                  | -                    | Allows use of the Dead Letter Queue module.                                                                                    |
 | `graceful-shutdown`       | -                  | ✅                  | -                    | Moves the graceful shutdown logic to `dsh_sdk::utils::graceful_shutdown`.                                                      |
 | `metrics`                 | -                  | ✅                  | -                    | Simplifies metric exposure; no longer re-exports third-party crates.                                                           |
 | `rdkafka-ssl`             | -                  | ✅                  | **Removed**          | Use your own custom RDKafka config + features (e.g., `"ssl"`) in your project.                                                 |
 | `rdkafka-ssl-vendored`    | -                  | -                  | **Removed**          | Same approach as above, but with `"ssl-vendored"`.                                                                             |
 | `rest-token-fetcher`      | -                  | -                  | **Renamed**          | Renamed to `management-api-token-fetcher`.                                                                                     |
-| `mqtt-token-fetcher`      | -                  | -                  | **Renamed**          | Renamed to `protocol-token-fetcher`.                                                                                           |
+| `mqtt-token-fetcher`      | -                  | -                  | **Renamed**          | Renamed to `protocol-token`.                                                                                           |
 
 ---
 
@@ -235,11 +237,12 @@ lazy_static = "1.5"
 
 ### 6. MQTT Protocol (Protocol Token Fetcher)
 
-- Feature flag `mqtt-token-fetcher` → renamed to `protocol-token-fetcher`.
+- Feature flag `mqtt-token-fetcher` → renamed to `protocol-token`.
 - The logic is moved to `dsh_sdk::protocol_adapters`.
-- `MqttTokenFetcher` → renamed to `ProtocolTokenFetcher`.
+- `MqttTokenFetcher` → renamed to `ApiClientTokenFetcher`.
+- Code is refactored to follow the `partial` and `full` mediation pattern.
 
-Use `protocol-token-fetcher` to get or refresh tokens for multiple protocols (including MQTT and HTTP).
+Use `protocol-token` to get or refresh tokens for the MQTT and HTTP protocol.
 
 ---
 
@@ -290,6 +293,6 @@ See the [DLQ implementation example](https://github.com/kpn-dsh/dsh-sdk-platform
 4. **Check new feature flags** & remove old ones  
 5. **Graceful shutdown, metrics, DLQ** are in the `utils` submodules  
 6. **`rest-token-fetcher`** → **`management-api-token-fetcher`**  
-7. **`mqtt-token-fetcher`** → **`protocol-token-fetcher`**
+7. **`mqtt-token-fetcher`** → **`protocol-token`**
 
 We hope these changes clarify usage and reduce confusion. If you encounter any issues, check the examples directory for reference or open an issue on GitHub!
